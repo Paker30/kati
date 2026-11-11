@@ -20,3 +20,16 @@ KATI is made with React and JS and small pieces of Elm (a language that I'm lear
 - **Do not add code on languages different from JS or ElM** - I do not want to work with TypeScript or any other front-end language
 - **Do not add any framework or front-end library besides Reaact** - React is the only front-end library
 - **Do not add any CSS framework or tool** - always use vanilla CSS
+
+## Git & Commit Policy
+
+**Never auto-commit unless explicitly instructed.** This is non-negotiable.
+
+When completing code changes:
+
+1. Make the edits
+2. Run validation (typecheck, lint, tests as appropriate)
+3. **Stop and report** — "Changes ready for review"
+4. Wait for user to review and commit manually
+
+Only commit when user explicitly says "commit this" or includes a commit step in instructions.
