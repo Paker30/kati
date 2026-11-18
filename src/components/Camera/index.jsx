@@ -1,15 +1,58 @@
 import React, { useEffect, useRef, useState } from "react";
-import { pipeline } from "@huggingface/transformers";
+import {
+  AutoModelForImageTextToText,
+  AutoProcessor,
+  RawImage,
+} from "@huggingface/transformers";
 
 import "./Camera.css";
 
-export const Camera = () => {
-  const [generatedText, setGeneratedText] = useState([]);
-  const [error, setGeneratedTextError] = useState(null);
-  const width = 320; // We will scale the photo width to this
-  let height = 0; // This will be computed based on the input stream
+const MODEL_ID = "onnx-community/GLM-OCR-ONNX";
+const MAX_EDGE = 1280;
 
-  let streaming = false;
+let ocrPromise = null;
+
+function loadModel(onProgress) {
+  const commonOptions = {
+    use_external_data_format: true,
+    progress_callback: onProgress,
+  };
+
+  return AutoModelForImageTextToText.from_pretrained(MODEL_ID, {
+    ...commonOptions,
+    device: "webgpu",
+    dtype: "q4f16",
+  }).catch(() =>
+    AutoModelForImageTextToText.from_pretrained(MODEL_ID, {
+      ...commonOptions,
+      device: "wasm",
+      dtype: {
+        embed_tokens: "fp16",
+        vision_encoder: "q8",
+        decoder_model_merged: "q8",
+      },
+    })
+  );
+}
+
+function getOcr(onProgress) {
+  if (!ocrPromise) {
+    ocrPromise = AutoProcessor.from_pretrained(MODEL_ID)
+      .then((processor) =>
+        loadModel(onProgress).then((model) => ({ processor, model }))
+      )
+      .catch((err) => {
+        ocrPromise = null;
+        throw err;
+      });
+  }
+  return ocrPromise;
+}
+
+export const Camera = () => {
+  const [generatedText, setGeneratedText] = useState("");
+  const [error, setError] = useState(null);
+  const [status, setStatus] = useState("idle");
 
   const videoRef = useRef(null);
   const canvasRef = useRef(null);
@@ -30,61 +73,112 @@ export const Camera = () => {
       });
   };
 
-  const takePicture = () => {
-    const context = canvasRef.current.getContext("2d");
-    if (width && height) {
-      canvasRef.current.width = width;
-      canvasRef.current.height = height;
-      context.drawImage(videoRef.current, 0, 0, width, height);
+  const takePicture = (event) => {
+    event.preventDefault();
 
-      const data = canvasRef.current.toDataURL("image/png");
-      photoRef.current.setAttribute("src", data);
-      pipeline("image-to-text", "Xenova/trocr-small-handwritten")
-        .then((captioner) => captioner(canvasRef.current))
-        .then((output) => {
-          setGeneratedText(output);
-          console.log(`success!!:${JSON.stringify(output, null, 2)}`);
-        })
-        .catch((error) => {
-          console.error(`damn it!!: ${error}`);
-          setGeneratedTextError(error);
-        });
-    } else {
-      clearPhoto();
+    const video = videoRef.current;
+    const canvas = canvasRef.current;
+
+    if (!video.videoWidth || !video.videoHeight) {
+      setError("Camera is not ready yet.");
+      setStatus("error");
+      return;
     }
-  };
-  const clearPhoto = () => {
-    setGeneratedText("");
-    setGeneratedTextError(null);
-    const context = canvasRef.current.getContext("2d");
-    context.fillStyle = "#aaaaaa";
-    context.fillRect(0, 0, canvasRef.current.width, canvasRef.current.height);
 
-    const data = canvasRef.current.toDataURL("image/png");
+    const scale = Math.min(
+      1,
+      MAX_EDGE / Math.max(video.videoWidth, video.videoHeight)
+    );
+    const width = Math.round(video.videoWidth * scale);
+    const height = Math.round(video.videoHeight * scale);
+
+    canvas.width = width;
+    canvas.height = height;
+    const context = canvas.getContext("2d");
+    context.drawImage(video, 0, 0, width, height);
+
+    const data = canvas.toDataURL("image/png");
     photoRef.current.setAttribute("src", data);
+
+    setStatus("recognizing");
+    setError(null);
+
+    getOcr((progress) => {
+      if (
+        progress.status === "progress" &&
+        typeof progress.progress === "number"
+      ) {
+        setStatus("loading");
+      }
+    })
+      .then(({ processor, model }) => {
+        setStatus("recognizing");
+
+        const image = RawImage.fromCanvas(canvas);
+        const messages = [
+          {
+            role: "user",
+            content: [
+              { type: "image" },
+              { type: "text", text: "Text Recognition:" },
+            ],
+          },
+        ];
+        const prompt = processor.apply_chat_template(messages, {
+          add_generation_prompt: true,
+        });
+
+        return processor(prompt, image).then((inputs) =>
+          model
+            .generate({
+              ...inputs,
+              max_new_tokens: 1024,
+              no_repeat_ngram_size: 4,
+            })
+            .then((generated) => {
+              const newTokens = generated.slice(null, [
+                inputs.input_ids.dims.at(-1),
+                null,
+              ]);
+              const [text] = processor.batch_decode(newTokens, {
+                skip_special_tokens: true,
+              });
+              setGeneratedText(text.trim());
+            })
+        );
+      })
+      .catch((err) => {
+        console.error(`OCR error: ${err}`);
+        setError(String(err));
+        setStatus("error");
+      })
+      .finally(() => {
+        setStatus((current) => (current === "error" ? current : "idle"));
+      });
   };
 
   useEffect(() => {
-    videoRef.current.addEventListener("canplay", () => {
-      if (!streaming) {
-        height =
-          videoRef.current.videoHeight / (videoRef.current.videoWidth / width);
+    const video = videoRef.current;
+    const onCanPlay = () => {
+      const displayWidth = 320;
+      const displayHeight =
+        video.videoHeight / (video.videoWidth / displayWidth);
+      video.setAttribute("width", displayWidth);
+      video.setAttribute("height", displayHeight);
+    };
 
-        videoRef.current.setAttribute("width", width);
-        videoRef.current.setAttribute("height", height);
-        canvasRef.current.setAttribute("width", width);
-        canvasRef.current.setAttribute("height", height);
-        streaming = true;
-      }
-    });
+    video.addEventListener("canplay", onCanPlay);
+    return () => video.removeEventListener("canplay", onCanPlay);
   }, []);
 
   return (
     <section>
+      {status === "loading" && <p>Loading model...</p>}
+      {status === "recognizing" && <p>Recognizing text...</p>}
       {generatedText.length > 0 && (
         <section>
           <h1>Text</h1>
-          {generatedText.map(({ generated_text}, i) => (<span key={i}>{generated_text}</span>))}
+          {generatedText}
         </section>
       )}
       {error && (
@@ -98,13 +192,7 @@ export const Camera = () => {
       </button>
       <article className="camera">
         <video ref={videoRef}>Video stream not available.</video>
-        <button
-          id="start-button"
-          onClick={(event) => {
-            takePicture();
-            event.preventDefault();
-          }}
-        >
+        <button id="start-button" onClick={takePicture}>
           Capture photo
         </button>
         <canvas ref={canvasRef} className="canvas"></canvas>
