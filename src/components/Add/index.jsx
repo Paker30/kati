@@ -4,6 +4,8 @@ import { nanoid } from "nanoid";
 import { useRemote } from "../../hooks/useRemote";
 import { useModal } from "../../hooks/useModal";
 
+import { Camera } from "../Camera"
+
 import "./Add.css";
 
 export const Add = () => {
@@ -21,22 +23,23 @@ export const Add = () => {
   };
 
   return (
-    <form className="form" onSubmit={handleSubmit}>
-      <label htmlFor="author">Author</label>
-      <input
-        placeholder="Enter author"
-        name="author"
-        value={author}
-        onChange={(e) => setAuthor(e.target.value)}
-      />
-      <label htmlFor="title">Title</label>
-      <input
-        placeholder="Enter title"
-        name="title"
-        value={title}
-        onChange={(e) => setTitle(e.target.value)}
-      />
-      <button className="btn">Add</button>
-    </form>
+    // <form className="form" onSubmit={handleSubmit}>
+    //   <label htmlFor="author">Author</label>
+    //   <input
+    //     placeholder="Enter author"
+    //     name="author"
+    //     value={author}
+    //     onChange={(e) => setAuthor(e.target.value)}
+    //   />
+    //   <label htmlFor="title">Title</label>
+    //   <input
+    //     placeholder="Enter title"
+    //     name="title"
+    //     value={title}
+    //     onChange={(e) => setTitle(e.target.value)}
+    //   />
+    //   <button className="btn">Add</button>
+    // </form>
+    <Camera />
   );
 };
