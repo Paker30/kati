@@ -34,8 +34,8 @@ describe("Add component", () => {
     expect(mockPut).toBeCalledTimes(0);
     expect(mockSetModal).toBeCalledTimes(0);
     expect(mockAddBook).toBeCalledTimes(0);
-    expect(await screen.findByText("Author")).toBeVisible();
-    expect(await screen.findByText("Title")).toBeVisible();
+    expect((await screen.findAllByText("Author")).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText("Title")).length).toBeGreaterThan(0);
     expect(await screen.findByText("Add")).toBeVisible();
     expect(await screen.findByPlaceholderText("Enter author")).toBeVisible();
     expect(await screen.findByPlaceholderText("Enter title")).toBeVisible();

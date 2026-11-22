@@ -1,45 +1,21 @@
 import React, { useEffect, useRef, useState } from "react";
-import {
-  AutoModelForImageTextToText,
-  AutoProcessor,
-  RawImage,
-} from "@huggingface/transformers";
 
+import { computeCropRect } from "./crop";
 import "./Camera.css";
 
-const MODEL_ID = "onnx-community/GLM-OCR-ONNX";
-const MAX_EDGE = 1280;
+const MODEL_ID = "Xenova/trocr-base-printed";
+const MAX_CROP_WIDTH = 1024;
 
 let ocrPromise = null;
 
-function loadModel(onProgress) {
-  const commonOptions = {
-    use_external_data_format: true,
-    progress_callback: onProgress,
-  };
-
-  return AutoModelForImageTextToText.from_pretrained(MODEL_ID, {
-    ...commonOptions,
-    device: "webgpu",
-    dtype: "q4f16",
-  }).catch(() =>
-    AutoModelForImageTextToText.from_pretrained(MODEL_ID, {
-      ...commonOptions,
-      device: "wasm",
-      dtype: {
-        embed_tokens: "fp16",
-        vision_encoder: "q8",
-        decoder_model_merged: "q8",
-      },
-    })
-  );
-}
-
 function getOcr(onProgress) {
   if (!ocrPromise) {
-    ocrPromise = AutoProcessor.from_pretrained(MODEL_ID)
-      .then((processor) =>
-        loadModel(onProgress).then((model) => ({ processor, model }))
+    ocrPromise = import("@huggingface/transformers")
+      .then(({ pipeline }) =>
+        pipeline("image-to-text", MODEL_ID, {
+          dtype: "q8",
+          progress_callback: onProgress,
+        })
       )
       .catch((err) => {
         ocrPromise = null;
@@ -49,14 +25,24 @@ function getOcr(onProgress) {
   return ocrPromise;
 }
 
-export const Camera = () => {
-  const [generatedText, setGeneratedText] = useState("");
-  const [error, setError] = useState(null);
+function normalizeText(text) {
+  return String(text ?? "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+export const Camera = ({ onRecognized }) => {
+  const [target, setTarget] = useState("title");
   const [status, setStatus] = useState("idle");
+  const [result, setResult] = useState("");
+  const [error, setError] = useState(null);
 
   const videoRef = useRef(null);
   const canvasRef = useRef(null);
-  const photoRef = useRef(null);
+  const guideRef = useRef(null);
+  const streamRef = useRef(null);
+
+  const busy = status === "loading" || status === "recognizing";
 
   const allowButton = () => {
     navigator.mediaDevices
@@ -65,18 +51,24 @@ export const Camera = () => {
         audio: false,
       })
       .then((stream) => {
+        streamRef.current = stream;
         videoRef.current.srcObject = stream;
-        videoRef.current.play();
+        return videoRef.current.play();
       })
       .catch((err) => {
         console.error(`An error occurred: ${err}`);
+        setError(String(err));
+        setStatus("error");
       });
   };
 
   const takePicture = (event) => {
     event.preventDefault();
 
+    if (busy) return;
+
     const video = videoRef.current;
+    const guide = guideRef.current;
     const canvas = canvasRef.current;
 
     if (!video.videoWidth || !video.videoHeight) {
@@ -85,23 +77,38 @@ export const Camera = () => {
       return;
     }
 
-    const scale = Math.min(
+    const crop = computeCropRect({
+      videoRect: video.getBoundingClientRect(),
+      guideRect: guide.getBoundingClientRect(),
+      videoWidth: video.videoWidth,
+      videoHeight: video.videoHeight,
+    });
+
+    const outputWidth = Math.min(crop.width, MAX_CROP_WIDTH);
+    const outputHeight = Math.max(
       1,
-      MAX_EDGE / Math.max(video.videoWidth, video.videoHeight)
+      Math.round(crop.height * (outputWidth / crop.width))
     );
-    const width = Math.round(video.videoWidth * scale);
-    const height = Math.round(video.videoHeight * scale);
 
-    canvas.width = width;
-    canvas.height = height;
+    canvas.width = outputWidth;
+    canvas.height = outputHeight;
+
     const context = canvas.getContext("2d");
-    context.drawImage(video, 0, 0, width, height);
-
-    const data = canvas.toDataURL("image/png");
-    photoRef.current.setAttribute("src", data);
+    context.drawImage(
+      video,
+      crop.x,
+      crop.y,
+      crop.width,
+      crop.height,
+      0,
+      0,
+      outputWidth,
+      outputHeight
+    );
 
     setStatus("recognizing");
     setError(null);
+    setResult("");
 
     getOcr((progress) => {
       if (
@@ -111,99 +118,88 @@ export const Camera = () => {
         setStatus("loading");
       }
     })
-      .then(({ processor, model }) => {
+      .then((ocr) => {
         setStatus("recognizing");
+        return ocr(canvas);
+      })
+      .then((output) => {
+        const text = normalizeText(output?.[0]?.generated_text);
 
-        const image = RawImage.fromCanvas(canvas);
-        const messages = [
-          {
-            role: "user",
-            content: [
-              { type: "image" },
-              { type: "text", text: "Text Recognition:" },
-            ],
-          },
-        ];
-        const prompt = processor.apply_chat_template(messages, {
-          add_generation_prompt: true,
-        });
+        if (!text) {
+          setError("No text recognized. Try moving closer.");
+          setStatus("error");
+          return;
+        }
 
-        return processor(prompt, image).then((inputs) =>
-          model
-            .generate({
-              ...inputs,
-              max_new_tokens: 1024,
-              no_repeat_ngram_size: 4,
-            })
-            .then((generated) => {
-              const newTokens = generated.slice(null, [
-                inputs.input_ids.dims.at(-1),
-                null,
-              ]);
-              const [text] = processor.batch_decode(newTokens, {
-                skip_special_tokens: true,
-              });
-              setGeneratedText(text.trim());
-            })
-        );
+        setResult(text);
+        setStatus("idle");
+        onRecognized(target, text);
       })
       .catch((err) => {
         console.error(`OCR error: ${err}`);
         setError(String(err));
         setStatus("error");
-      })
-      .finally(() => {
-        setStatus((current) => (current === "error" ? current : "idle"));
       });
   };
 
   useEffect(() => {
-    const video = videoRef.current;
-    const onCanPlay = () => {
-      const displayWidth = 320;
-      const displayHeight =
-        video.videoHeight / (video.videoWidth / displayWidth);
-      video.setAttribute("width", displayWidth);
-      video.setAttribute("height", displayHeight);
+    return () => {
+      streamRef.current?.getTracks().forEach((track) => track.stop());
     };
-
-    video.addEventListener("canplay", onCanPlay);
-    return () => video.removeEventListener("canplay", onCanPlay);
   }, []);
 
   return (
-    <section>
-      {status === "loading" && <p>Loading model...</p>}
-      {status === "recognizing" && <p>Recognizing text...</p>}
-      {generatedText.length > 0 && (
-        <section>
-          <h1>Text</h1>
-          {generatedText}
-        </section>
-      )}
-      {error && (
-        <section>
-          <h1>Error</h1>
-          {error}
-        </section>
-      )}
+    <section className="camera">
+      <fieldset className="camera-field" disabled={busy}>
+        <legend>Scan for</legend>
+        <label>
+          <input
+            type="radio"
+            name="ocr-target"
+            value="title"
+            checked={target === "title"}
+            onChange={() => setTarget("title")}
+          />
+          Title
+        </label>
+        <label>
+          <input
+            type="radio"
+            name="ocr-target"
+            value="author"
+            checked={target === "author"}
+            onChange={() => setTarget("author")}
+          />
+          Author
+        </label>
+      </fieldset>
+
       <button id="permissions-button" onClick={allowButton}>
         Allow camera
       </button>
-      <article className="camera">
-        <video ref={videoRef}>Video stream not available.</video>
-        <button id="start-button" onClick={takePicture}>
-          Capture photo
-        </button>
-        <canvas ref={canvasRef} className="canvas"></canvas>
-        <section className="output">
-          <img
-            ref={photoRef}
-            src=""
-            alt="The screen capture will appear in this box."
-          />
-        </section>
+
+      <article className="camera-preview">
+        <video ref={videoRef} playsInline muted>
+          Video stream not available.
+        </video>
+        <div ref={guideRef} className="crop-guide"></div>
       </article>
+      <p className="camera-hint">
+        Frame a single line (title or author) inside the box.
+      </p>
+
+      <button id="start-button" onClick={takePicture} disabled={busy}>
+        Capture photo
+      </button>
+
+      {status === "loading" && (
+        <p>Loading model... the first time may take a while.</p>
+      )}
+      {status === "recognizing" && <p>Recognizing text...</p>}
+      {result && <p className="camera-result">Text: {result}</p>}
+      {error && <p className="camera-error">{error}</p>}
+
+      <canvas ref={canvasRef} className="canvas"></canvas>
     </section>
   );
 };
