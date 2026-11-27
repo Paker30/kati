@@ -3,33 +3,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { computeCropRect } from "./crop";
 import "./Camera.css";
 
-const MODEL_ID = "Xenova/trocr-base-printed";
 const MAX_CROP_WIDTH = 1024;
-
-let ocrPromise = null;
-
-function getOcr(onProgress) {
-  if (!ocrPromise) {
-    ocrPromise = import("@huggingface/transformers")
-      .then(({ pipeline }) =>
-        pipeline("image-to-text", MODEL_ID, {
-          dtype: "q8",
-          progress_callback: onProgress,
-        })
-      )
-      .catch((err) => {
-        ocrPromise = null;
-        throw err;
-      });
-  }
-  return ocrPromise;
-}
-
-function normalizeText(text) {
-  return String(text ?? "")
-    .replace(/\s+/g, " ")
-    .trim();
-}
 
 export const Camera = ({ onRecognized }) => {
   const [target, setTarget] = useState("title");
@@ -41,6 +15,7 @@ export const Camera = ({ onRecognized }) => {
   const canvasRef = useRef(null);
   const guideRef = useRef(null);
   const streamRef = useRef(null);
+  const workerRef = useRef(null);
 
   const busy = status === "loading" || status === "recognizing";
 
@@ -87,7 +62,7 @@ export const Camera = ({ onRecognized }) => {
     const outputWidth = Math.min(crop.width, MAX_CROP_WIDTH);
     const outputHeight = Math.max(
       1,
-      Math.round(crop.height * (outputWidth / crop.width))
+      Math.round(crop.height * (outputWidth / crop.width)),
     );
 
     canvas.width = outputWidth;
@@ -103,48 +78,56 @@ export const Camera = ({ onRecognized }) => {
       0,
       0,
       outputWidth,
-      outputHeight
+      outputHeight,
     );
 
     setStatus("recognizing");
     setError(null);
     setResult("");
 
-    getOcr((progress) => {
-      if (
-        progress.status === "progress" &&
-        typeof progress.progress === "number"
-      ) {
-        setStatus("loading");
-      }
-    })
-      .then((ocr) => {
-        setStatus("recognizing");
-        return ocr(canvas);
-      })
-      .then((output) => {
-        const text = normalizeText(output?.[0]?.generated_text);
-
-        if (!text) {
-          setError("No text recognized. Try moving closer.");
-          setStatus("error");
-          return;
-        }
-
-        setResult(text);
-        setStatus("idle");
-        onRecognized(target, text);
-      })
-      .catch((err) => {
-        console.error(`OCR error: ${err}`);
-        setError(String(err));
-        setStatus("error");
-      });
+    canvas.toBlob((blob) => {
+      workerRef.current.postMessage({ blob });
+    }, "image/png");
   };
 
   useEffect(() => {
     return () => {
       streamRef.current?.getTracks().forEach((track) => track.stop());
+    };
+  }, []);
+
+  useEffect(() => {
+    workerRef.current ??= new Worker(
+      new URL("../../../worker.js", import.meta.url),
+      {
+        type: "module",
+      },
+    );
+
+    const onMessageReceived = ({ data }) => {
+      switch (data.status) {
+        case "error":
+          console.error(`OCR error: ${data.error}`);
+          setError(String(data.error));
+          setStatus(data.status);
+          break;
+        case 'idle':
+          setStatus(data.status);
+          setResult(data.text);
+          onRecognized(target, data.text);
+          break;
+        default:
+          setStatus(data.status);
+          break;
+      }
+    };
+
+    workerRef.current.addEventListener("message", onMessageReceived);
+
+    return () => {
+      workerRef.current.removeEventListener("message", onMessageReceived);
+      workerRef.current.terminate();
+      workerRef.current = null;
     };
   }, []);
 
