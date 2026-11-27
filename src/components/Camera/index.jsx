@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 
 import { computeCropRect } from "./crop";
 import "./Camera.css";
@@ -10,6 +10,7 @@ export const Camera = ({ onRecognized }) => {
   const [status, setStatus] = useState("idle");
   const [result, setResult] = useState("");
   const [error, setError] = useState(null);
+  const [permission, setPermission] = useState("unknown");
 
   const videoRef = useRef(null);
   const canvasRef = useRef(null);
@@ -19,23 +20,27 @@ export const Camera = ({ onRecognized }) => {
 
   const busy = status === "loading" || status === "recognizing";
 
-  const allowButton = () => {
-    navigator.mediaDevices
-      .getUserMedia({
-        video: { facingMode: { ideal: "environment" } },
-        audio: false,
-      })
-      .then((stream) => {
-        streamRef.current = stream;
-        videoRef.current.srcObject = stream;
-        return videoRef.current.play();
-      })
-      .catch((err) => {
-        console.error(`An error occurred: ${err}`);
-        setError(String(err));
-        setStatus("error");
-      });
-  };
+  const startCamera = useCallback(() => {
+    if (!streamRef.current) {
+      navigator.mediaDevices
+        .getUserMedia({
+          video: { facingMode: { ideal: "environment" } },
+          audio: false,
+        })
+        .then((stream) => {
+          streamRef.current = stream;
+          videoRef.current.srcObject = stream;
+          return videoRef.current.play();
+        })
+        .catch((err) => {
+          console.error(`An error occurred: ${err}`);
+          setError(String(err));
+          setStatus("error");
+        });
+    }
+  }, []);
+
+  const allowButton = () => startCamera();
 
   const takePicture = (event) => {
     event.preventDefault();
@@ -97,6 +102,30 @@ export const Camera = ({ onRecognized }) => {
   }, []);
 
   useEffect(() => {
+    if (!navigator.permissions?.query) return;
+
+    let status;
+    const sync = () => setPermission(status?.state ?? "unknown");
+
+    navigator.permissions
+      .query({ name: "camera" })
+      .then((result) => {
+        status = result;
+        sync();
+        result.addEventListener("change", sync);
+      })
+      .catch(() => setPermission("unknown"));
+
+    return () => status?.removeEventListener("change", sync);
+  }, []);
+
+  useEffect(() => {
+    if (permission === "granted") {
+      startCamera();
+    }
+  }, [permission]);
+
+  useEffect(() => {
     workerRef.current ??= new Worker(
       new URL("../../../worker.js", import.meta.url),
       {
@@ -111,7 +140,7 @@ export const Camera = ({ onRecognized }) => {
           setError(String(data.error));
           setStatus(data.status);
           break;
-        case 'idle':
+        case "idle":
           setStatus(data.status);
           setResult(data.text);
           onRecognized(target, data.text);
@@ -157,9 +186,11 @@ export const Camera = ({ onRecognized }) => {
         </label>
       </fieldset>
 
-      <button id="permissions-button" onClick={allowButton}>
-        Allow camera
-      </button>
+      {permission !== "granted" && (
+        <button id="permissions-button" onClick={allowButton}>
+          Allow camera
+        </button>
+      )}
 
       <article className="camera-preview">
         <video ref={videoRef} playsInline muted>
