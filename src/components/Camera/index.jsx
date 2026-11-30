@@ -5,8 +5,7 @@ import "./Camera.css";
 
 const MAX_CROP_WIDTH = 1024;
 
-export const Camera = ({ onRecognized }) => {
-  const [target, setTarget] = useState("title");
+export const Camera = ({ onRecognized, target, onCancel }) => {
   const [status, setStatus] = useState("idle");
   const [result, setResult] = useState("");
   const [error, setError] = useState(null);
@@ -17,6 +16,7 @@ export const Camera = ({ onRecognized }) => {
   const guideRef = useRef(null);
   const streamRef = useRef(null);
   const workerRef = useRef(null);
+  const pendingTargetRef = useRef(target);
 
   const busy = status === "loading" || status === "recognizing";
 
@@ -90,6 +90,8 @@ export const Camera = ({ onRecognized }) => {
     setError(null);
     setResult("");
 
+    pendingTargetRef.current = target;
+
     canvas.toBlob((blob) => {
       workerRef.current.postMessage({ blob });
     }, "image/png");
@@ -143,7 +145,7 @@ export const Camera = ({ onRecognized }) => {
         case "idle":
           setStatus(data.status);
           setResult(data.text);
-          onRecognized(target, data.text);
+          onRecognized(pendingTargetRef.current, data.text);
           break;
         default:
           setStatus(data.status);
@@ -162,30 +164,6 @@ export const Camera = ({ onRecognized }) => {
 
   return (
     <section className="camera">
-      <fieldset className="camera-field" disabled={busy}>
-        <legend>Scan for</legend>
-        <label>
-          <input
-            type="radio"
-            name="ocr-target"
-            value="title"
-            checked={target === "title"}
-            onChange={() => setTarget("title")}
-          />
-          Title
-        </label>
-        <label>
-          <input
-            type="radio"
-            name="ocr-target"
-            value="author"
-            checked={target === "author"}
-            onChange={() => setTarget("author")}
-          />
-          Author
-        </label>
-      </fieldset>
-
       {permission !== "granted" && (
         <button id="permissions-button" onClick={allowButton}>
           Allow camera
@@ -202,9 +180,14 @@ export const Camera = ({ onRecognized }) => {
         Frame a single line (title or author) inside the box.
       </p>
 
-      <button id="start-button" onClick={takePicture} disabled={busy}>
-        Capture photo
-      </button>
+      <div className="camera-actions">
+        <button id="start-button" onClick={takePicture} disabled={busy}>
+          Capture photo
+        </button>
+        <button id="cancel-button" type="button" onClick={onCancel}>
+          Cancel
+        </button>
+      </div>
 
       {status === "loading" && (
         <p>Loading model... the first time may take a while.</p>
