@@ -40,6 +40,8 @@
     cursor: pointer;
 }
 
-.camera-target[aria-pressed="true"] {
-    box-shadow: 0 0 0 2px var(--brand-color_4);
+.add-error {
+    margin: 0;
+    color: #b00020;
+    font-size: 0.9rem;
 }

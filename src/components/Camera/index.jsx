@@ -5,11 +5,10 @@ import "./Camera.css";
 
 const MAX_CROP_WIDTH = 1024;
 
-export const Camera = ({ onRecognized, target, onCancel }) => {
+export const Camera = ({ onRecognized, onError, target, onCancel }) => {
   const [status, setStatus] = useState("idle");
-  const [result, setResult] = useState("");
-  const [error, setError] = useState(null);
   const [permission, setPermission] = useState("unknown");
+  const [hasCaptured, setHasCaptured] = useState(false);
 
   const videoRef = useRef(null);
   const canvasRef = useRef(null);
@@ -34,8 +33,7 @@ export const Camera = ({ onRecognized, target, onCancel }) => {
         })
         .catch((err) => {
           console.error(`An error occurred: ${err}`);
-          setError(String(err));
-          setStatus("error");
+          onError(String(err));
         });
     }
   }, []);
@@ -52,8 +50,7 @@ export const Camera = ({ onRecognized, target, onCancel }) => {
     const canvas = canvasRef.current;
 
     if (!video.videoWidth || !video.videoHeight) {
-      setError("Camera is not ready yet.");
-      setStatus("error");
+      onError("Camera is not ready yet.");
       return;
     }
 
@@ -86,9 +83,8 @@ export const Camera = ({ onRecognized, target, onCancel }) => {
       outputHeight,
     );
 
+    setHasCaptured(true);
     setStatus("recognizing");
-    setError(null);
-    setResult("");
 
     pendingTargetRef.current = target;
 
@@ -139,12 +135,10 @@ export const Camera = ({ onRecognized, target, onCancel }) => {
       switch (data.status) {
         case "error":
           console.error(`OCR error: ${data.error}`);
-          setError(String(data.error));
-          setStatus(data.status);
+          onError(String(data.error));
           break;
         case "idle":
           setStatus(data.status);
-          setResult(data.text);
           onRecognized(pendingTargetRef.current, data.text);
           break;
         default:
@@ -170,15 +164,26 @@ export const Camera = ({ onRecognized, target, onCancel }) => {
         </button>
       )}
 
-      <article className="camera-preview">
-        <video ref={videoRef} playsInline muted>
-          Video stream not available.
-        </video>
-        <div ref={guideRef} className="crop-guide"></div>
-      </article>
-      <p className="camera-hint">
-        Frame a single line (title or author) inside the box.
-      </p>
+      {!hasCaptured && (
+        <article className="camera-preview">
+          <video ref={videoRef} playsInline muted>
+            Video stream not available.
+          </video>
+          <div ref={guideRef} className="crop-guide"></div>
+        </article>
+      )}
+
+      {!hasCaptured && (
+        <p className="camera-hint">
+          Frame a single line (title or author) inside the box.
+        </p>
+      )}
+
+      {hasCaptured && (
+        <div className="camera-processing" role="status" aria-live="polite">
+          <div className="spinner"></div>
+        </div>
+      )}
 
       <div className="camera-actions">
         <button id="start-button" onClick={takePicture} disabled={busy}>
@@ -188,13 +193,6 @@ export const Camera = ({ onRecognized, target, onCancel }) => {
           Cancel
         </button>
       </div>
-
-      {status === "loading" && (
-        <p>Loading model... the first time may take a while.</p>
-      )}
-      {status === "recognizing" && <p>Recognizing text...</p>}
-      {result && <p className="camera-result">Text: {result}</p>}
-      {error && <p className="camera-error">{error}</p>}
 
       <canvas ref={canvasRef} className="canvas"></canvas>
     </section>

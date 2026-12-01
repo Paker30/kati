@@ -15,10 +15,12 @@ export const Add = () => {
   const [title, setTitle] = useState("");
   const [target, setTarget] = useState("title");
   const [showCamera, setShowCamera] = useState(false);
+  const [error, setError] = useState(null);
   const { addBook } = useBooks();
 
   const handleSubmit = (e) => {
     e.preventDefault();
+    setError(null);
     addBook({ author, title, id: nanoid(), isRead: false })
       .then(({ id, rev }) => sync.put(id, rev))
       .finally(() => closeModal());
@@ -26,6 +28,7 @@ export const Add = () => {
 
   const openCamera = (field) => {
     setTarget(field);
+    setError(null);
     setShowCamera(true);
   };
 
@@ -35,7 +38,19 @@ export const Add = () => {
     } else {
       setTitle(text);
     }
+    setError(null);
     setShowCamera(false);
+  };
+
+  const handleCameraError = (message) => {
+    console.error(message);
+    if (target === "author") {
+      setAuthor("");
+    } else {
+      setTitle("");
+    }
+    setShowCamera(false);
+    setError("We couldn't read the text. Try again or add it manually.");
   };
 
   return (
@@ -44,50 +59,64 @@ export const Add = () => {
         <Camera
           target={target}
           onRecognized={handleRecognized}
+          onError={handleCameraError}
           onCancel={() => setShowCamera(false)}
         />
       )}
-      <form className="form" onSubmit={handleSubmit}>
-        <div className="field-label">
-          <label htmlFor="title">Title</label>
-          <button
-            type="button"
-            className="camera-target"
-            onClick={() => openCamera("title")}
-            aria-pressed={target === "title"}
-            aria-label="Use camera for title"
-          >
-            <img className="icon" src="/camera.svg" alt="" />
-          </button>
-        </div>
-        <input
-          id="title"
-          placeholder="Enter title"
-          name="title"
-          value={title}
-          onChange={(e) => setTitle(e.target.value)}
-        />
-        <div className="field-label">
-          <label htmlFor="author">Author</label>
-          <button
-            type="button"
-            className="camera-target"
-            onClick={() => openCamera("author")}
-            aria-pressed={target === "author"}
-            aria-label="Use camera for author"
-          >
-            <img className="icon" src="/camera.svg" alt="" />
-          </button>
-        </div>
-        <input
-          id="author"
-          placeholder="Enter author"
-          name="author"
-          value={author}
-          onChange={(e) => setAuthor(e.target.value)}
-        />
-        <button className="btn">Add</button>
-      </form>
+      {error && (
+        <p className="add-error" role="alert">
+          {error}
+        </p>
+      )}
+      {!showCamera && (
+        <form className="form" onSubmit={handleSubmit}>
+          <div className="field-label">
+            <label htmlFor="title">Title</label>
+            <button
+              type="button"
+              className="camera-target"
+              onClick={() => openCamera("title")}
+              aria-pressed={target === "title"}
+              aria-label="Use camera for title"
+            >
+              <img className="icon" src="/camera.svg" alt="" />
+            </button>
+          </div>
+          <input
+            id="title"
+            placeholder="Enter title"
+            name="title"
+            value={title}
+            onChange={(e) => {
+              setTitle(e.target.value);
+              setError(null);
+            }}
+          />
+          <div className="field-label">
+            <label htmlFor="author">Author</label>
+            <button
+              type="button"
+              className="camera-target"
+              onClick={() => openCamera("author")}
+              aria-pressed={target === "author"}
+              aria-label="Use camera for author"
+            >
+              <img className="icon" src="/camera.svg" alt="" />
+            </button>
+          </div>
+          <input
+            id="author"
+            placeholder="Enter author"
+            name="author"
+            value={author}
+            onChange={(e) => {
+              setAuthor(e.target.value);
+              setError(null);
+            }}
+          />
+          <button className="btn">Add</button>
+        </form>
+      )}
     </section>
   );
 };
