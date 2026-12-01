@@ -55,21 +55,24 @@ export const Add = () => {
 
   return (
     <section className="add">
-      {showCamera && (
-        <Camera
-          target={target}
-          onRecognized={handleRecognized}
-          onError={handleCameraError}
-          onCancel={() => setShowCamera(false)}
-        />
-      )}
       {error && (
         <p className="add-error" role="alert">
           {error}
         </p>
       )}
-      {!showCamera && (
-        <form className="form" onSubmit={handleSubmit}>
+      <div className="add-body">
+        {showCamera && (
+          <Camera
+            target={target}
+            onRecognized={handleRecognized}
+            onError={handleCameraError}
+            onCancel={() => setShowCamera(false)}
+          />
+        )}
+        <form
+          className={`form${showCamera ? " is-hidden" : ""}`}
+          onSubmit={handleSubmit}
+        >
           <div className="field-label">
             <label htmlFor="title">Title</label>
             <button
@@ -116,7 +119,7 @@ export const Add = () => {
           />
           <button className="btn">Add</button>
         </form>
-      )}
+      </div>
     </section>
   );
 };
