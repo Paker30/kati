@@ -33,3 +33,10 @@ When completing code changes:
 4. Wait for user to review and commit manually
 
 Only commit when user explicitly says "commit this" or includes a commit step in instructions.
+
+## JavaScript
+
+When writing Javascript code must follow those rules:
+
+- **Arrow functions over regular functions** - unless `this` is needed, always work with arrow functions
+- **if expression** - always if expression instead of if statement

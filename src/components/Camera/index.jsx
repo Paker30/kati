@@ -38,8 +38,6 @@ export const Camera = ({ onRecognized, onError, target, onCancel }) => {
     }
   }, []);
 
-  const allowButton = () => startCamera();
-
   const takePicture = (event) => {
     event.preventDefault();
 
@@ -159,7 +157,7 @@ export const Camera = ({ onRecognized, onError, target, onCancel }) => {
   return (
     <section className="camera">
       {permission !== "granted" && (
-        <button id="permissions-button" onClick={allowButton}>
+        <button id="permissions-button" onClick={startCamera}>
           Allow camera
         </button>
       )}
