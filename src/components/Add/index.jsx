@@ -8,6 +8,9 @@ import { Camera } from "../Camera";
 
 import "./Add.css";
 
+const normalizeText = (text) =>
+  text.trim().toLowerCase().replace(/^./, (char) => char.toUpperCase());
+
 export const Add = () => {
   const { closeModal } = useModal();
   const { sync } = useRemote();
@@ -21,7 +24,12 @@ export const Add = () => {
   const handleSubmit = (e) => {
     e.preventDefault();
     setError(null);
-    addBook({ author, title, id: nanoid(), isRead: false })
+    addBook({
+      author: normalizeText(author),
+      title: normalizeText(title),
+      id: nanoid(),
+      isRead: false,
+    })
       .then(({ id, rev }) => sync.put(id, rev))
       .finally(() => closeModal());
   };
