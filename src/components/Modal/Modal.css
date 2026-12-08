@@ -7,22 +7,25 @@
   left: 0;
   right: 0;
   z-index: 10000000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
 }
 
 .modal-content {
     background: var(--theme-body-bg);
-    width: 300px;
+    width: min(300px, 100%);
     padding: 10px 20px;
-    height: 80vh;
-    margin: 10vh auto;
+    height: auto;
+    max-height: 100%;
+    overflow-y: auto;
+    margin: 0;
     position: relative;
-  }
-  
-  .modal-content .btn {
-    display: block;
-    margin-bottom: 32px;
   }
 
 .modal-btn {
+  display: block;
   margin-left: auto;
+  margin-bottom: 32px;
 }

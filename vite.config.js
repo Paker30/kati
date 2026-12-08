@@ -1,4 +1,5 @@
 import { createRequire } from 'module';
+import basicSsl from '@vitejs/plugin-basic-ssl';
 import react from '@vitejs/plugin-react';
 import elmPlugin from 'vite-plugin-elm';
 import { getClientEnvironment } from './config/env';
@@ -11,6 +12,7 @@ const defineConfig = () => {
 
   return {
     plugins: [
+      basicSsl(),
       react({
         jsxRuntime: 'classic'
       }),
@@ -22,7 +24,17 @@ const defineConfig = () => {
     ],
     define: {
       __PUBLIC_URL__: env.PUBLIC_URL,
-      global: {}
+      global: "globalThis",
+    },
+    optimizeDeps: {
+      exclude: ["@huggingface/transformers", "onnxruntime-web"],
+    },
+    resolve: {
+      // Only bundle a single instance of Transformers.js
+      dedupe: ["@huggingface/transformers"],
+    },
+    server: {
+      host: true,
     },
     build: {
       outDir: 'build',
